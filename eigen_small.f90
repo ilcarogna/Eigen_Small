@@ -3,8 +3,8 @@
 !==============================================================================
 ! MODULE eigen_small
 !
-! Calcolo analitico di autovalori e autovettori per matrici reali simmetriche
-! 2x2 e 3x3, in singola (sp) e doppia (dp) precisione.
+! Calcolo di autovalori e autovettori per matrici reali simmetriche
+! 2x2, 3x3 e 4x4, in singola (sp) e doppia (dp) precisione.
 !
 ! Algoritmi:
 !   2x2 -- formule analitiche esatte (O(1), senza iterazione)
@@ -13,6 +13,7 @@
 !          cofattori delle righe; gli altri due: problema 2x2 proiettato nel
 !          piano ortogonale (deflazione), con autovalori da quozienti di
 !          Rayleigh
+!   4x4 -- Jacobi ciclica (iterativa, NON analitica): vedi SEZIONE 4B
 !
 ! Argomento UPLO (character, optional, default 'F'):
 !   'U' o 'u' -- solo il triangolo superiore di M e' significativo
@@ -679,11 +680,186 @@ contains
   end subroutine core3_sp
 
   !=============================================================================
+  ! SEZIONE 4B – KERNEL 4x4
+  !
+  ! Per n = 4 il polinomio caratteristico e' un quartico: la formula chiusa
+  ! (Ferrari) soffre di cancellazioni e di radici quasi multiple, e i casi
+  ! degeneri (2+2, 3+1, 2+1+1, ...) renderebbero la deflazione molto fragile.
+  ! Si usa invece la Jacobi ciclica, esatta sui casi degeneri, con autovettori
+  ! ortonormali per costruzione (prodotto di rotazioni) e convergenza
+  ! quadratica (tipicamente 4-6 sweep di 6 rotazioni). A differenza di 2x2 e
+  ! 3x3 NON e' una formula chiusa: il numero di iterazioni dipende dai dati.
+  !
+  !   - A e' normalizzata con max|a_ij| = 1 (come in core3): invarianza di scala
+  !   - rotazione che annulla a(p,q) con t = tan(theta), |t| <= 1 (stabile)
+  !   - arresto quando uno sweep completo non esegue rotazioni, oppure dopo
+  !     MAXSWEEP sweep (le rotazioni gia' fatte lasciano U ortogonale)
+  !=============================================================================
+
+  !> Kernel completo 4x4: Jacobi ciclica con accumulo delle rotazioni.
+  pure subroutine core4_dp(A, lambda, U)
+    real(dp), intent(in)  :: A(4,4)
+    real(dp), intent(out) :: lambda(4), U(4,4)
+    ! Soglia relativa (rispetto a sqrt(|app*aqq|)) e assoluta (A normalizzata
+    ! con max|a_ij| = 1) sotto cui un elemento extradiagonale si considera nullo.
+    ! La soglia assoluta eps^2 mantiene l'errore sugli autovettori sotto
+    ! eps^2/gap e garantisce theta = O(1/eps^2): theta^2 non va mai in overflow.
+    real(dp), parameter :: EPS = epsilon(1.0_dp)
+    integer,  parameter :: MAXSWEEP = 20
+    real(dp) :: B(4,4), col(4), scale, apq, app, aqq, th, t, c, s, x, y
+    integer  :: sweep, p, q, r, i, j
+    logical  :: rotated
+
+    scale = maxval(abs(A))
+    U = 0.0_dp
+    do i = 1, 4
+      U(i,i) = 1.0_dp
+    end do
+    if (scale <= 0.0_dp) then
+      lambda = 0.0_dp          ! matrice nulla: base canonica
+      return
+    end if
+    B = A / scale
+
+    do sweep = 1, MAXSWEEP
+      rotated = .false.
+      do p = 1, 3
+        do q = p+1, 4
+          apq = B(p,q)
+          app = B(p,p);  aqq = B(q,q)
+          if (abs(apq) <= EPS*EPS) cycle
+          if (abs(apq) <= EPS*sqrt(abs(app))*sqrt(abs(aqq))) cycle
+          rotated = .true.
+
+          ! Rotazione di Jacobi che annulla B(p,q) (|t| <= 1: la radice
+          ! di modulo minore, stabile; sign(1,0) = +1 per th = 0)
+          th = 0.5_dp*(aqq - app)/apq
+          t  = sign(1.0_dp, th) / (abs(th) + sqrt(th*th + 1.0_dp))
+          c  = 1.0_dp / sqrt(t*t + 1.0_dp)
+          s  = t*c
+
+          B(p,p) = app - t*apq
+          B(q,q) = aqq + t*apq
+          B(p,q) = 0.0_dp;  B(q,p) = 0.0_dp
+          do r = 1, 4
+            if (r == p .or. r == q) cycle
+            x = B(r,p);  y = B(r,q)
+            B(r,p) = c*x - s*y;  B(p,r) = B(r,p)
+            B(r,q) = s*x + c*y;  B(q,r) = B(r,q)
+          end do
+          do r = 1, 4
+            x = U(r,p);  y = U(r,q)
+            U(r,p) = c*x - s*y
+            U(r,q) = s*x + c*y
+          end do
+        end do
+      end do
+      if (.not. rotated) exit
+    end do
+
+    do i = 1, 4
+      lambda(i) = B(i,i)
+    end do
+
+    ! Ordinamento crescente (inserzione, stabile) di autovalori e colonne di U
+    do i = 2, 4
+      x = lambda(i);  col = U(:,i)
+      j = i - 1
+      do while (j >= 1)
+        if (lambda(j) <= x) exit
+        lambda(j+1) = lambda(j);  U(:,j+1) = U(:,j)
+        j = j - 1
+      end do
+      lambda(j+1) = x;  U(:,j+1) = col
+    end do
+    lambda = lambda * scale
+  end subroutine core4_dp
+
+  !> Kernel completo 4x4: Jacobi ciclica con accumulo delle rotazioni.
+  pure subroutine core4_sp(A, lambda, U)
+    real(sp), intent(in)  :: A(4,4)
+    real(sp), intent(out) :: lambda(4), U(4,4)
+    ! Soglia relativa (rispetto a sqrt(|app*aqq|)) e assoluta (A normalizzata
+    ! con max|a_ij| = 1) sotto cui un elemento extradiagonale si considera nullo.
+    ! La soglia assoluta eps^2 mantiene l'errore sugli autovettori sotto
+    ! eps^2/gap e garantisce theta = O(1/eps^2): theta^2 non va mai in overflow.
+    real(sp), parameter :: EPS = epsilon(1.0_sp)
+    integer,  parameter :: MAXSWEEP = 20
+    real(sp) :: B(4,4), col(4), scale, apq, app, aqq, th, t, c, s, x, y
+    integer  :: sweep, p, q, r, i, j
+    logical  :: rotated
+
+    scale = maxval(abs(A))
+    U = 0.0_sp
+    do i = 1, 4
+      U(i,i) = 1.0_sp
+    end do
+    if (scale <= 0.0_sp) then
+      lambda = 0.0_sp          ! matrice nulla: base canonica
+      return
+    end if
+    B = A / scale
+
+    do sweep = 1, MAXSWEEP
+      rotated = .false.
+      do p = 1, 3
+        do q = p+1, 4
+          apq = B(p,q)
+          app = B(p,p);  aqq = B(q,q)
+          if (abs(apq) <= EPS*EPS) cycle
+          if (abs(apq) <= EPS*sqrt(abs(app))*sqrt(abs(aqq))) cycle
+          rotated = .true.
+
+          ! Rotazione di Jacobi che annulla B(p,q) (|t| <= 1: la radice
+          ! di modulo minore, stabile; sign(1,0) = +1 per th = 0)
+          th = 0.5_sp*(aqq - app)/apq
+          t  = sign(1.0_sp, th) / (abs(th) + sqrt(th*th + 1.0_sp))
+          c  = 1.0_sp / sqrt(t*t + 1.0_sp)
+          s  = t*c
+
+          B(p,p) = app - t*apq
+          B(q,q) = aqq + t*apq
+          B(p,q) = 0.0_sp;  B(q,p) = 0.0_sp
+          do r = 1, 4
+            if (r == p .or. r == q) cycle
+            x = B(r,p);  y = B(r,q)
+            B(r,p) = c*x - s*y;  B(p,r) = B(r,p)
+            B(r,q) = s*x + c*y;  B(q,r) = B(r,q)
+          end do
+          do r = 1, 4
+            x = U(r,p);  y = U(r,q)
+            U(r,p) = c*x - s*y
+            U(r,q) = s*x + c*y
+          end do
+        end do
+      end do
+      if (.not. rotated) exit
+    end do
+
+    do i = 1, 4
+      lambda(i) = B(i,i)
+    end do
+
+    ! Ordinamento crescente (inserzione, stabile) di autovalori e colonne di U
+    do i = 2, 4
+      x = lambda(i);  col = U(:,i)
+      j = i - 1
+      do while (j >= 1)
+        if (lambda(j) <= x) exit
+        lambda(j+1) = lambda(j);  U(:,j+1) = U(:,j)
+        j = j - 1
+      end do
+      lambda(j+1) = x;  U(:,j+1) = col
+    end do
+    lambda = lambda * scale
+  end subroutine core4_sp
+
+  !=============================================================================
   ! SEZIONE 5 – DISPATCHER INTERNO
   !
   ! Unico punto di ingresso ai kernel per le procedure pubbliche.
   ! Riceve W gia' simmetrica completa (prodotta da symmetrize) e
-  ! chiama core2 o core3 in base a size(W,1).
+  ! chiama core2, core3 o core4 in base a size(W,1).
   !=============================================================================
 
   pure subroutine dispatch_dp(W, lambda, U)
@@ -695,8 +871,10 @@ contains
       call core2_dp(W(1,1), W(1,2), W(2,2), lambda(1:2), U(1:2,1:2))
     case (3)
       call core3_dp(W(1:3,1:3), lambda(1:3), U(1:3,1:3))
+    case (4)
+      call core4_dp(W(1:4,1:4), lambda(1:4), U(1:4,1:4))
     case default
-      error stop "eigen_small (dp): supportate solo matrici 2x2 o 3x3"
+      error stop "eigen_small (dp): supportate solo matrici 2x2, 3x3 o 4x4"
     end select
   end subroutine dispatch_dp
 
@@ -709,8 +887,10 @@ contains
       call core2_sp(W(1,1), W(1,2), W(2,2), lambda(1:2), U(1:2,1:2))
     case (3)
       call core3_sp(W(1:3,1:3), lambda(1:3), U(1:3,1:3))
+    case (4)
+      call core4_sp(W(1:4,1:4), lambda(1:4), U(1:4,1:4))
     case default
-      error stop "eigen_small (sp): supportate solo matrici 2x2 o 3x3"
+      error stop "eigen_small (sp): supportate solo matrici 2x2, 3x3 o 4x4"
     end select
   end subroutine dispatch_sp
 
