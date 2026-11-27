@@ -2,7 +2,7 @@
 ! test_accuracy – confronto di accuratezza eigen_small vs LAPACK (dp)
 !
 ! Per ogni famiglia di matrici (SPD casuali, indefinite, due autovalori
-! quasi coincidenti, autovalori su scale diverse) e per n = 2, 3 si misurano,
+! quasi coincidenti, autovalori su scale diverse) e per n = 2, 3, 4 si misurano,
 ! su NM matrici, gli errori massimi di eigen_small e di LAPACK rispetto a un
 ! riferimento indipendente: una Jacobi ciclica in precisione quadrupla
 ! (real128) sulla stessa matrice dp.
@@ -52,10 +52,10 @@ program test_accuracy
   real(wp), parameter :: SCALA_DECADI = 6.0_wp   ! rapporto massimo tra autovalori
   real(wp), parameter :: eps = epsilon(1.0_wp)
 
-  real(wp) :: eO(NF,2:3), eL(NF,2:3), vO(NF,2:3), vL(NF,2:3), rO(NF,2:3), rL(NF,2:3)
-  real(wp) :: A(3,3), lam(3), U(3,3), W(3,3), lr(3), work(192), Q(3,3), D(3), r(3)
+  real(wp) :: eO(NF,2:4), eL(NF,2:4), vO(NF,2:4), vL(NF,2:4), rO(NF,2:4), rL(NF,2:4)
+  real(wp) :: A(4,4), lam(4), U(4,4), W(4,4), lr(4), work(192), Q(4,4), D(4), r(6)
   real(wp) :: gap, ao, al, lmax
-  real(qp) :: Aq(3,3), Vq(3,3), lq(3)
+  real(qp) :: Aq(4,4), Vq(4,4), lq(4)
   integer(i8) :: state
   integer :: f, n, m, i, j, k, kk, info, n_ok, n_fail
 
@@ -67,10 +67,10 @@ program test_accuracy
   write(output_unit,'(a,i0,a)') '  TEST accuratezza dp: eigen_small vs LAPACK vs riferimento quad (', NM, ' matrici/famiglia)'
   write(output_unit,'(a,/)') repeat('=',78)
 
-  do n = 2, 3
+  do n = 2, 4
     do f = 1, NF
       do m = 1, NM
-        A = 0.0_wp
+        A = 0.0_wp;  r = 0.0_wp
         select case (f)
         case (1)      ! SPD: L L^T con L triangolare inferiore casuale
           Q = 0.0_wp
@@ -81,20 +81,26 @@ program test_accuracy
             A(i,j) = 2.0_wp*rnd() - 1.0_wp;  A(j,i) = A(i,j)
           end do; end do
         case (3)      ! due autovalori vicini [d, d+g] e uno separato
-          r = [rnd(), rnd(), rnd()]
-          D = [0.1_wp*r(1), 0.0_wp, 1.0_wp]
+          r(1:3) = [rnd(), rnd(), rnd()]
+          if (n == 4) r(4:6) = [rnd(), rnd(), rnd()]
+          D = [0.1_wp*r(1), 0.0_wp, 1.0_wp, 2.0_wp]
           D(2) = D(1) + 10.0_wp**(-1.0_wp - GAP_DECADI*r(2))
+          ! n = 4: secondo cluster (2+2) attorno a 2
+          D(4) = D(3) + 10.0_wp**(-1.0_wp - GAP_DECADI*r(4))
           A = congruenza(n, D, r)
         case (4)      ! autovalori di modulo 10^-SCALA_DECADI .. 1, segno misto
-          r = [rnd(), rnd(), rnd()]
-          D = [10.0_wp**(-SCALA_DECADI*r(1)), -10.0_wp**(-SCALA_DECADI*r(2)), 1.0_wp]
+          r(1:3) = [rnd(), rnd(), rnd()]
+          if (n == 4) r(4:6) = [rnd(), rnd(), rnd()]
+          D = [10.0_wp**(-SCALA_DECADI*r(1)), -10.0_wp**(-SCALA_DECADI*r(2)), 1.0_wp, &
+               -10.0_wp**(-SCALA_DECADI*r(4))]
           if (r(3) > 0.5_wp) D(2) = -D(2)
+          if (r(5) > 0.5_wp) D(4) = -D(4)
           A = congruenza(n, D, r)
         end select
 
         call eig_safe(A(1:n,1:n), lam(1:n), U(1:n,1:n))
         W = A
-        call dsyev('V', 'U', n, W, 3, lr, work, 192, info)
+        call dsyev('V', 'U', n, W, 4, lr, work, 192, info)
         Aq = real(A, qp)
         call jacobi(n, Aq, Vq, lq)
 
@@ -126,14 +132,14 @@ program test_accuracy
   write(output_unit,'(a)') &
     '                    |  eig_small   LAPACK   |  eig_small   LAPACK    |  eig_small   LAPACK'
   write(output_unit,'(2x,a)') repeat('-',76)
-  do n = 2, 3
+  do n = 2, 4
     do f = 1, NF
       write(output_unit,'(2x,a14,i2,a,2f10.1,a,2f10.1,a,2f10.1)') fam(f), n, ' |', &
         eO(f,n)/eps, eL(f,n)/eps, '  |', vO(f,n), vL(f,n), '   |', rO(f,n)/eps, rL(f,n)/eps
     end do
   end do
   write(output_unit,'(/,a)') '  Verifica (eigen_small <= 1.5*LAPACK + 1  e  <= 20):'
-  do n = 2, 3
+  do n = 2, 4
     do f = 1, NF
       call verifica(trim(fam(f))//' '//char(48+n)//'x'//char(48+n)//' autovalori',  eO(f,n)/eps, eL(f,n)/eps)
       call verifica(trim(fam(f))//' '//char(48+n)//'x'//char(48+n)//' autovettori', vO(f,n),     vL(f,n))
@@ -168,18 +174,37 @@ contains
   end subroutine verifica
 
   !> A = Q diag(D) Q^T con Q rotazione casuale n x n, resa esattamente simmetrica
+  !  (n = 4: prodotto di 6 rotazioni di Givens con angoli da r(1:6))
   function congruenza(n, D, r) result(B)
     integer, intent(in) :: n
-    real(wp), intent(in) :: D(3), r(3)
-    real(wp) :: B(3,3), R3(3,3), c(3), s(3), t(3)
+    real(wp), intent(in) :: D(4), r(6)
+    real(wp) :: B(4,4), R3(4,4), c(6), s(6), t(6), G(4,4)
+    integer :: i, p, q, k
     t = 6.2831853_wp * r;  c = cos(t);  s = sin(t)
     R3 = 0.0_wp
     if (n == 2) then
       R3(1:2,1:2) = reshape([c(1), s(1), -s(1), c(1)], [2,2])
-    else
-      R3 = reshape([ c(1)*c(2),                 s(1)*c(2),                -s(2),    &
+    else if (n == 3) then
+      R3(1:3,1:3) = reshape([ c(1)*c(2),                 s(1)*c(2),                -s(2),    &
                      c(1)*s(2)*s(3)-s(1)*c(3),  s(1)*s(2)*s(3)+c(1)*c(3),  c(2)*s(3), &
                      c(1)*s(2)*c(3)+s(1)*s(3),  s(1)*s(2)*c(3)-c(1)*s(3),  c(2)*c(3) ], [3,3])
+    else
+      R3 = 0.0_wp
+      do p = 1, 4
+        R3(p,p) = 1.0_wp
+      end do
+      k = 0
+      do p = 1, 3
+        do q = p+1, 4
+          k = k + 1
+          G = 0.0_wp
+          do i = 1, 4
+            G(i,i) = 1.0_wp
+          end do
+          G(p,p) = c(k);  G(q,q) = c(k);  G(p,q) = -s(k);  G(q,p) = s(k)
+          R3 = matmul(R3, G)
+        end do
+      end do
     end if
     B = 0.0_wp
     B(1:n,1:n) = matmul(R3(1:n,1:n) * spread(D(1:n), 1, n), transpose(R3(1:n,1:n)))
@@ -189,10 +214,10 @@ contains
   !> Seno dell'angolo tra v (wp) e w (qp), vettori unitari, indipendente dal segno
   function angolo(n, v, w) result(a)
     integer, intent(in) :: n
-    real(wp), intent(in) :: v(3)
-    real(qp), intent(in) :: w(3)
+    real(wp), intent(in) :: v(4)
+    real(qp), intent(in) :: w(4)
     real(wp) :: a
-    real(qp) :: d, p(3)
+    real(qp) :: d, p(4)
     d = sum(real(v(1:n), qp) * w(1:n))
     p(1:n) = real(v(1:n), qp) - d * w(1:n)
     a = real(sqrt(sum(p(1:n)**2)), wp)
@@ -201,12 +226,12 @@ contains
   !> Jacobi ciclica in precisione quadrupla: autovalori crescenti e autovettori
   subroutine jacobi(n, B, V, l)
     integer, intent(in)    :: n
-    real(qp), intent(inout) :: B(3,3)
-    real(qp), intent(out)   :: V(3,3), l(3)
+    real(qp), intent(inout) :: B(4,4)
+    real(qp), intent(out)   :: V(4,4), l(4)
     integer  :: sweep, p, q, i
-    real(qp) :: th, t, c, s, tmp(3), x
+    real(qp) :: th, t, c, s, tmp(4), x
     V = 0.0_qp
-    do i = 1, 3; V(i,i) = 1.0_qp; end do
+    do i = 1, 4; V(i,i) = 1.0_qp; end do
     do sweep = 1, 30
       do p = 1, n-1
         do q = p+1, n

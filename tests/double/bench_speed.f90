@@ -1,5 +1,5 @@
 !==============================================================================
-! bench_speed.f90 -- Benchmark di velocita' eigen_small vs LAPACK dsyev (3x3)
+! bench_speed.f90 -- Benchmark di velocita' eigen_small vs LAPACK dsyev (2x2, 3x3 o 4x4)
 !
 ! Misura il tempo per matrice di:
 !   - eig_inplace  (eigen_small)
@@ -31,13 +31,17 @@ program bench_speed
   use iso_fortran_env, only: dp => real64, int64, output_unit
   use eigen_small
   implicit none
+  external :: dsyev
 
   integer, parameter :: N     = 1000000   ! numero di matrici
   integer, parameter :: NREP  = 15        ! ripetizioni misurate
   integer, parameter :: NMETH = 4         ! 0=baseline 1=inplace 2=safe 3=dsyev
 
   real(dp), allocatable :: A(:,:,:)
-  real(dp) :: U(3,3), lam(3), Uo(3,3), r, work_q(1)
+  real(dp) :: r, work_q(1)
+  real(dp), allocatable :: U(:,:), lam(:), Uo(:,:)
+  integer :: nd = 3                     ! dimensione delle matrici (2..4)
+  character(len=16) :: arg
   real(dp), allocatable :: work(:)
   integer  :: lwork, info, i, j, k, rep, q, m
   integer(int64) :: t0, t1, rate
@@ -49,11 +53,17 @@ program bench_speed
        [character(len=16) :: 'baseline (copia)', 'eig_inplace', 'eig_safe', 'LAPACK dsyev']
 
   ! --- Produzione delle matrici (fuori dal tempo misurato) -------------------
-  allocate(A(3,3,N))
+  ! Dimensione opzionale da riga di comando: ./bench_speed_dp 4
+  if (command_argument_count() >= 1) then
+    call get_command_argument(1, arg)
+    read(arg, *) nd
+  end if
+  if (nd < 2 .or. nd > 4) error stop 'bench_speed: la dimensione deve essere 2, 3 o 4'
+  allocate(A(nd,nd,N), U(nd,nd), Uo(nd,nd), lam(nd))
   call random_seed(put=[(i, i=1, 33)])
   do k = 1, N
-    do j = 1, 3
-      do i = 1, 3
+    do j = 1, nd
+      do i = 1, nd
         call random_number(r)
         A(i,j,k) = 2.0_dp*r - 1.0_dp
       end do
@@ -63,8 +73,8 @@ program bench_speed
 
   ! --- Workspace ottimale per dsyev -----------------------------------------
   U = A(:,:,1)
-  call dsyev('V', 'U', 3, U, 3, lam, work_q, -1, info)
-  lwork = max(int(work_q(1)), 3*3 - 1)
+  call dsyev('V', 'U', nd, U, nd, lam, work_q, -1, info)
+  lwork = max(int(work_q(1)), 3*nd - 1)
   allocate(work(lwork))
 
   call system_clock(count_rate=rate)
@@ -99,7 +109,7 @@ program bench_speed
   end do
 
   ! --- Report ----------------------------------------------------------------
-  write(output_unit,'(a,i0,a,i0,a)') 'Benchmark 3x3 simmetriche: N = ', N, &
+  write(output_unit,'(a,i0,a,i0,a,i0,a,i0,a)') 'Benchmark ', nd, 'x', nd, ' simmetriche: N = ', N, &
         ', ripetizioni = ', NREP, ' (intercalate, ordine ruotato)'
   write(output_unit,'(a)') 'Tempo per matrice, baseline (copia) sottratta:'
   write(output_unit,'(a,t30,a,t44,a,t58,a)') '  metodo', 'mediana [ns]', 'minimo [ns]', 'dispers.'
@@ -133,25 +143,25 @@ contains
       do kk = 1, N
         U = A(:,:,kk)
         lam = U(:,1)
-        acc = acc + lam(1) + lam(2) + lam(3)
+        acc = acc + sum(lam)
       end do
     case (1)
       do kk = 1, N
         U = A(:,:,kk)
         call eig_inplace(U, lam, 'U')
-        acc = acc + lam(1) + lam(2) + lam(3) + U(1,1)*0.0_dp
+        acc = acc + sum(lam) + U(1,1)*0.0_dp
       end do
     case (2)
       do kk = 1, N
         U = A(:,:,kk)
         call eig_safe(U, lam, Uo, 'U')
-        acc = acc + lam(1) + lam(2) + lam(3) + Uo(1,1)*0.0_dp
+        acc = acc + sum(lam) + Uo(1,1)*0.0_dp
       end do
     case (3)
       do kk = 1, N
         U = A(:,:,kk)
-        call dsyev('V', 'U', 3, U, 3, lam, work, lwork, info)
-        acc = acc + lam(1) + lam(2) + lam(3) + U(1,1)*0.0_dp
+        call dsyev('V', 'U', nd, U, nd, lam, work, lwork, info)
+        acc = acc + sum(lam) + U(1,1)*0.0_dp
       end do
     end select
     s(m) = acc
