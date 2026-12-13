@@ -16,6 +16,7 @@ Each test is available in both precision variants with `_dp` and `_sp` suffixes 
 **Purpose**: Exhaustive validation of `eigen_small` accuracy and performance vs LAPACK.
 
 **Test coverage (9 tests):**
+
 1. **Symmetrize correctness**: Verifies `uplo='U'`, `'L'`, `'F'` produce identical eigenvalues
 2. **2×2 known cases**: Identity, diagonal, dense symmetric, repeated eigenvalues, null matrix
 3. **3×3 known cases**: Identity, diagonal (unsorted), dense, repeated eigenvalues, near-singular, scaled (large/small)
@@ -30,6 +31,7 @@ Each test is available in both precision variants with `_dp` and `_sp` suffixes 
 9. **Benchmark**: Performance comparison (eigen_small vs LAPACK on 1M matrices; includes matrix generation time — see `bench_speed` for a kernel-only measurement)
 
 **Validation strategy**: Uses LAPACK (`dsyev`/`ssyev`) as reference oracle, not hard-coded values. Checks:
+
 - `|λ_eigen_small - λ_LAPACK| < ε`
 - `max|U^T U - I| < ε` (orthonormality)
 - `max|M - U Λ U^T| < ε` (reconstruction)
@@ -52,6 +54,7 @@ bin/test_eigen_sp
 **Purpose**: Demonstrates using eigendecomposition to compute the Moore-Penrose pseudo-inverse and solve linear systems `Ax = b`.
 
 **Algorithm**:
+
 1. Compute `M = U Λ U^T` via `eig_safe`
 2. Construct pseudo-inverse: `M^+ = U Λ^+ U^T` where `Λ^+_ii = 1/λ_i` if `λ_i > threshold`, else `0`
 3. Solve: `x = M^+ b`
@@ -85,6 +88,7 @@ bin/test_pseudoinverse_inplace_sp
 **Purpose**: Tests solving **1000 linear systems** `A_i x = b_i` in batch mode using pseudo-inverse.
 
 **Workflow**:
+
 1. Generate 1000 random 3×3 SPD matrices and corresponding `b` vectors
 2. Solve each system via eigendecomposition (both `eigen_small` and LAPACK)
 3. Compute residuals: `r_i = |A_i x_i - b_i|`
@@ -129,6 +133,7 @@ bin/test_accuracy_sp   # Single precision
 **Methods timed**: `eig_inplace`, `eig_safe`, LAPACK `dsyev`/`ssyev` with `jobz='V'` (eigenvectors computed) and a preallocated workspace of optimal size (from a `lwork=-1` query).
 
 **Design**:
+
 - All 1M matrices are generated beforehand in `A(3,3,N)`; the timed loops contain no I/O.
 - `eig_inplace` and LAPACK overwrite their input, so each iteration copies `A(:,:,k)` into a work matrix. The cost of that copy is timed by a baseline loop (same copy and checksum, no computation) and subtracted.
 - Robust to CPU frequency drift, machine load and execution order: one untimed warm-up pass; the four methods are interleaved inside each repetition, in an order rotated at every repetition; each net time is `time − baseline` from the *same* repetition (paired measurement).
@@ -174,6 +179,7 @@ See main `Makefile` in project root for compiler options.
 ## Expected Test Results
 
 All tests should **pass** (0 FAIL) on standard hardware with:
+
 - **Double precision**: Errors ≲ 10⁻¹³ (eigenvalues), ≲ 10⁻¹⁴ (orthonormality and residual `‖AU − UΛ‖`)
 - **Single precision**: Errors ≲ 10⁻⁵ (eigenvalues and residual), ≲ 10⁻⁶ (orthonormality)
 
