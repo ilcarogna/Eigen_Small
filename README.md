@@ -1,6 +1,6 @@
 # eigen_small
 
-**Fast eigenvalue solver for small symmetric matrices (analytical for 2×2 and 3×3, Jacobi for 4×4)**
+## Fast eigenvalue solver for small symmetric matrices (analytical for 2×2 and 3×3, Jacobi for 4×4)
 
 [![Fortran](https://img.shields.io/badge/Fortran-2008-734f96?logo=fortran)](https://fortran-lang.org)
 [![License: GPL v2+](https://img.shields.io/badge/License-GPLv2%2B-blue.svg)](LICENSE)
@@ -10,6 +10,7 @@
 `eigen_small` computes eigenvalues and eigenvectors of 2×2, 3×3 and 4×4 real, symmetric matrices without linking LAPACK. The 2×2 and 3×3 cases use **analytical formulas** (no iteration); the 4×4 case uses a cyclic Jacobi iteration (see [Algorithms](#algorithms)). It is an **almost plug-in replacement** for LAPACK's `dsyev`/`ssyev` for small matrices, offering a ~2-4× speedup (see [Performance](#performance)) with accuracy on par with LAPACK, including nearly singular matrices and clustered eigenvalues.
 
 **Key features:**
+
 - Analytical solution: O(1) complexity for 2×2, deterministic trigonometric method for 3×3; 4×4 is iterative (cyclic Jacobi, typically 4-6 sweeps)
 - Dual precision: generic interfaces for `real32` (sp) and `real64` (dp)
 - Pure routines: no heap allocation or side effects
@@ -40,6 +41,7 @@ call eig_safe(M, lambda, U [, uplo])  ! Preserves M, stores eigenvectors in U
 ```
 
 **Parameters:**
+
 - `M`: Symmetric matrix (2×2, 3×3 or 4×4)
 - `lambda`: Eigenvalues (ascending order)
 - `U`: Eigenvectors (column-major, for `eig_safe` only)
@@ -67,6 +69,7 @@ end program example
 ```
 
 **Compile and run:**
+
 ```bash
 gfortran -O3 eigen_small.f90 example.f90 -o example && ./example
 ```
@@ -76,7 +79,7 @@ gfortran -O3 eigen_small.f90 example.f90 -o example && ./example
 Speedup over LAPACK `dsyev` for 3×3 double-precision matrices, measured with the bundled benchmark (`bin/test_eigen_dp`, 1M random SPD matrices, matrix generation time included in both columns; 20-core x86-64 machine):
 
 | Toolchain | `eigen_small` | LAPACK `dsyev` | Speedup |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | gfortran `-O3 -march=native`, system LAPACK | ~320 ns | ~1130 ns | **~3.5×** |
 | ifx `-O3 -xHost`, MKL (`-qmkl=sequential`) | ~329 ns | ~2290 ns | **~7×** |
 | ifx `-O3 -xHost`, MKL (`-qmkl`, threaded) | ~323 ns | ~2650 ns | **~8×** |
@@ -86,7 +89,7 @@ Speedup over LAPACK `dsyev` for 3×3 double-precision matrices, measured with th
 **4×4** (cyclic Jacobi, iterative), measured with `bin/bench_speed_dp 4` / `bin/bench_speed_sp 4` (same machine as above, kernel only, eigenvectors computed; ifx with `-qmkl=sequential`):
 
 | Toolchain | Precision | `eigen_small` | LAPACK | Speedup |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | gfortran `-O3 -march=native`, system LAPACK | dp | ~830 ns | ~1770 ns | **~2.1×** |
 | gfortran `-O3 -march=native`, system LAPACK | sp | ~525 ns | ~1580 ns | **~3.0×** |
 | ifx `-O3 -xHost`, MKL | dp | ~1030 ns | ~2940 ns | **~2.9×** |
@@ -106,7 +109,7 @@ Accuracy is compared with LAPACK (`dsyev`/`ssyev`) against a quad-precision Jaco
 Worst case over the four families, in units of machine epsilon times `‖A‖` (eigenvectors: units of `ε‖A‖/gap`, the unavoidable error of any backward-stable solver):
 
 | | | eigenvalues | | eigenvectors | | residual `‖AU − UΛ‖` | |
-|---|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- | --- |
 | | | `eigen_small` | LAPACK | `eigen_small` | LAPACK | `eigen_small` | LAPACK |
 | dp | 2×2 | 1.3 | 2.1 | 1.3 | 1.6 | 1.6 | 2.4 |
 | dp | 3×3 | 3.5 | 7.7 | 2.6 | 5.2 | 3.5 | 6.8 |
@@ -122,6 +125,7 @@ The figures are empirical, measured on the families listed, not a proof of a bou
 ## Testing
 
 Test suite in `tests/double/` (dp) and `tests/single/` (sp) validates against LAPACK:
+
 ```bash
 make help    # Print a help message
 make double  # Double precision only
@@ -156,7 +160,7 @@ This implementation was developed independently from scratch, following the algo
 
 Implementation: Modern Fortran 2008 with dual precision (sp/dp) support. The 4×4 kernel (cyclic Jacobi) was added in version 1.1.
 
-**Note**: Kopp's original C/C++/Fortran implementations (more comprehensive, includes complex/hermitian matrices) are available under LGPL at: https://www.mpi-hd.mpg.de/personalhomes/globes/3x3/
+**Note**: Kopp's original C/C++/Fortran implementations (more comprehensive, includes complex/hermitian matrices) are available under LGPL at: <https://www.mpi-hd.mpg.de/personalhomes/globes/3x3/>
 
 ---
 
